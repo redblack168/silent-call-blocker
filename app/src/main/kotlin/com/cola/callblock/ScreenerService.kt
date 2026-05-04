@@ -16,17 +16,30 @@ class ScreenerService : CallScreeningService() {
         val subId = SimRepo.subIdFor(this, callDetails.accountHandle)
         val (master, mode) = Settings.readBlocking(this, subId)
 
-        val number = callDetails.handle?.schemeSpecificPart
-        val shouldBlock = when {
-            master -> true
-            mode == SimMode.ALL -> true
-            mode == SimMode.UNKNOWN -> !ContactLookup.isContact(this, number)
-            else -> false
+        val number = callDetails.handle?.schemeSpecificPart.orEmpty()
+        val (shouldBlock, reason) = when {
+            master -> true to "master"
+            mode == SimMode.ALL -> true to "all"
+            mode == SimMode.UNKNOWN -> (!ContactLookup.isContact(this, number)) to "unknown"
+            else -> false to "off"
         }
 
-        Log.i(TAG, "screen sub=$subId master=$master mode=$mode number=${number?.take(4)}*** block=$shouldBlock")
+        Log.i(TAG, "screen sub=$subId reason=$reason number=${number.take(4)}*** block=$shouldBlock")
 
-        if (shouldBlock) respondBlock(callDetails) else respondAllow(callDetails)
+        if (shouldBlock) {
+            BlockLog.append(
+                this,
+                BlockEntry(
+                    timestampMs = System.currentTimeMillis(),
+                    subId = subId,
+                    number = number.ifEmpty { "(withheld)" },
+                    reason = reason,
+                )
+            )
+            respondBlock(callDetails)
+        } else {
+            respondAllow(callDetails)
+        }
     }
 
     private fun respondBlock(details: Call.Details) {
@@ -34,8 +47,8 @@ class ScreenerService : CallScreeningService() {
             .setDisallowCall(true)
             .setRejectCall(true)
             .setSilenceCall(true)
-            .setSkipCallLog(false)
-            .setSkipNotification(true)
+            .setSkipCallLog(true)        // keep system call log clean
+            .setSkipNotification(true)   // no missed-call notification
             .build()
         respondToCall(details, resp)
     }

@@ -38,6 +38,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
@@ -206,8 +207,122 @@ fun HomeScreen(
                 }
             }
 
+            BlockedHistoryCard()
+
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun BlockedHistoryCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val entries by BlockLog.changes(ctx).collectAsStateWithLifecycle(initialValue = emptyList())
+    val sims = remember(entries) { SimRepo.listSims(ctx).associateBy { it.subId } }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Blocked calls", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${entries.size} stored · not in phone call log",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = { scope.launch { BlockLog.clear(ctx) } }) {
+                        Text("Clear")
+                    }
+                }
+            }
+
+            if (entries.isEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Nothing blocked yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Spacer(Modifier.height(8.dp))
+                entries.take(50).forEachIndexed { idx, entry ->
+                    if (idx > 0) HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                    BlockedRow(entry = entry, simName = sims[entry.subId]?.displayName)
+                }
+                if (entries.size > 50) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "+ ${entries.size - 50} older",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockedRow(entry: BlockEntry, simName: String?) {
+    val time = remember(entry.timestampMs) { formatTime(entry.timestampMs) }
+    val reasonLabel = when (entry.reason) {
+        "master" -> "Master"
+        "all" -> "Block All"
+        "unknown" -> "Unknown"
+        else -> entry.reason
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(entry.number, fontWeight = FontWeight.Medium)
+            Text(
+                buildString {
+                    append(time)
+                    if (!simName.isNullOrBlank()) {
+                        append(" · ")
+                        append(simName)
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box(
+            Modifier
+                .background(
+                    MaterialTheme.colorScheme.errorContainer,
+                    RoundedCornerShape(6.dp)
+                )
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                reasonLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val now = System.currentTimeMillis()
+    val diff = now - ms
+    return when {
+        diff < 60_000 -> "just now"
+        diff < 3_600_000 -> "${diff / 60_000}m ago"
+        diff < 86_400_000 -> "${diff / 3_600_000}h ago"
+        else -> java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
     }
 }
 
